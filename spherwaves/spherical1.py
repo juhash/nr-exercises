@@ -19,11 +19,12 @@ N = 200      # number of interior points
 R = 10.0     # outer edge
 r0 = 5.0     # centre of the initial shell
 sigma = 1.0  # width of the initial shell
+sigma_KO = 0.0  # dissipation strength (0 = off, 0.1 = typical)
 
 
 # 2. Grid: r_i = (i + 1/2) h, so no point falls on r = 0
 
-G = 2        # ghost points at each end (derivatives use 1, dissipation will need 2)
+G = 2        # ghost points at each end (derivatives use 1, dissipation uses 2)
 h = R / N
 
 r = (np.arange(-G, N + G) + 0.5) * h
@@ -93,7 +94,22 @@ def evans(Phi):
     return div
 
 
-# 6. Right-hand side
+# 6. Kreiss-Oliger dissipation
+
+def dissipation(f):
+    # -(sigma_KO/16) h^3 d4f/dr4: damps grid-scale noise, and is O(h^3),
+    # so the scheme stays second order
+    Q = np.zeros_like(f)
+
+    # skips the last two points, where the stencil would need outer ghosts
+    for i in range(first, last - 1):
+        Q[i] = -sigma_KO / (16 * h) * (f[i + 2] - 4 * f[i + 1] + 6 * f[i]
+                                       - 4 * f[i - 1] + f[i - 2])
+
+    return Q
+
+
+# 7. Right-hand side
 
 def rhs(y):
     # filling the ghosts here means every RK4 stage will get fresh ones
@@ -104,5 +120,10 @@ def rhs(y):
     dy[0, first:last + 1] = Pi[first:last + 1]
     dy[1] = d_dr(Pi)
     dy[2] = evans(Phi)
+
+    if sigma_KO > 0:
+        dy[0] += dissipation(phi)
+        dy[1] += dissipation(Phi)
+        dy[2] += dissipation(Pi)
 
     return dy
